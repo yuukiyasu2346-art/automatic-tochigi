@@ -1,0 +1,227 @@
+// ====== 設定（ここだけ最初に編集） ======
+const STAMPS = ["A", "B", "C", "D", "E"]; // 5スタンプ
+const SURVEY_URL = "https://forms.gle/xxxxxxxxxxxxxxxxx"; // ←GoogleフォームURLに差し替え
+// =========================================
+
+// localStorage keys
+const KEY = {
+  stamps: "ttp_stamps",
+  learned: "ttp_learned",
+  survey: "ttp_survey",
+  video: "ttp_video_url"
+};
+
+const el = (id) => document.getElementById(id);
+
+function loadState(){
+  const stamps = JSON.parse(localStorage.getItem(KEY.stamps) || "{}");
+  const learned = localStorage.getItem(KEY.learned) === "1";
+  const survey = localStorage.getItem(KEY.survey) === "1";
+  const videoUrl = localStorage.getItem(KEY.video) || "";
+  return {stamps, learned, survey, videoUrl};
+}
+
+function saveStamps(stamps){
+  localStorage.setItem(KEY.stamps, JSON.stringify(stamps));
+}
+
+function setFlag(key, value){
+  localStorage.setItem(key, value ? "1" : "0");
+}
+
+function toast(msg, tone="ok"){
+  const t = el("toast");
+  t.textContent = msg;
+  t.style.borderColor = tone==="danger" ? "rgba(239,68,68,.6)" : "rgba(34,197,94,.35)";
+  t.classList.add("show");
+  setTimeout(()=>t.classList.remove("show"), 1800);
+}
+
+function parseStampParam(){
+  const url = new URL(location.href);
+  const s = (url.searchParams.get("s") || "").toUpperCase();
+  return s;
+}
+
+function clearStampParam(){
+  // URLの ?s= を消して同じページに戻す（連続付与防止）
+  const url = new URL(location.href);
+  url.searchParams.delete("s");
+  history.replaceState({}, "", url.toString());
+}
+
+function render(){
+  const {stamps, learned, survey, videoUrl} = loadState();
+
+  // スタンプ表示
+  const grid = el("stampGrid");
+  grid.innerHTML = "";
+  let count = 0;
+
+  STAMPS.forEach(code=>{
+    const got = !!stamps[code];
+    if(got) count++;
+
+    const card = document.createElement("div");
+    card.className = "stamp" + (got ? " on" : "");
+    card.innerHTML = `
+      <span class="code">${code}</span>
+      <span class="label">${got ? "取得済" : "未取得"}</span>
+    `;
+    grid.appendChild(card);
+  });
+
+  el("progressText").textContent = `${count} / ${STAMPS.length}`;
+
+  const ok = isCompleted();
+  el("statusText").textContent = ok ? "達成！" : "未達成";
+
+  // 学び・アンケ表示
+  el("learnedPill").textContent = learned ? "済" : "未";
+  el("learnedPill").style.color = learned ? "#86efac" : "#94a3b8";
+
+  el("surveyPill").textContent = survey ? "済" : "未";
+  el("surveyPill").style.color = survey ? "#86efac" : "#94a3b8";
+
+  // 動画URL反映
+  const iframe = el("learnVideo");
+  if(videoUrl){
+    iframe.src = toEmbedUrl(videoUrl);
+  }else{
+    iframe.src = "about:blank";
+  }
+
+  // アンケURL
+  const a = el("surveyLink");
+  a.href = SURVEY_URL;
+
+  // 修了証ボタン
+  el("btnCertificate").disabled = !ok;
+  el("btnPrint").disabled = !ok;
+
+  // 修了証表示を閉じる（未達成になった場合）
+  if(!ok){
+    el("certificateArea").classList.add("hidden");
+  }
+}
+
+function toEmbedUrl(url){
+  // YouTubeの通常URLを埋め込みURLに変換（簡易）
+  try{
+    const u = new URL(url);
+    if(u.hostname.includes("youtube.com")){
+      const vid = u.searchParams.get("v");
+      if(vid) return `https://www.youtube.com/embed/${vid}`;
+    }
+    if(u.hostname.includes("youtu.be")){
+      const vid = u.pathname.replace("/","");
+      if(vid) return `https://www.youtube.com/embed/${vid}`;
+    }
+  }catch(e){}
+  // 変換できない場合はそのまま
+  return url;
+}
+
+function isCompleted(){
+  const {stamps, learned, survey} = loadState();
+  const stampOk = STAMPS.every(code => !!stamps[code]);
+  return stampOk && learned && survey;
+}
+
+function applyStampFromUrl(){
+  const s = parseStampParam();
+  if(!s) return;
+
+  if(!STAMPS.includes(s)){
+    toast(`無効なスタンプ：${s}`, "danger");
+    clearStampParam();
+    return;
+  }
+
+  const state = loadState();
+  if(state.stamps[s]){
+    toast(`スタンプ${s}は取得済です`);
+  }else{
+    state.stamps[s] = true;
+    saveStamps(state.stamps);
+    toast(`スタンプ${s}を取得！`, "ok");
+  }
+
+  clearStampParam();
+  render();
+}
+
+function resetAll(){
+  if(!confirm("本当にリセットしますか？スタンプ等の記録が消えます。")) return;
+  localStorage.removeItem(KEY.stamps);
+  localStorage.removeItem(KEY.learned);
+  localStorage.removeItem(KEY.survey);
+  // videoは残してもOKだが、必要なら消す
+  // localStorage.removeItem(KEY.video);
+  toast("リセットしました");
+  render();
+}
+
+function showCertificate(){
+  if(!isCompleted()){
+    toast("条件未達成です", "danger");
+    return;
+  }
+
+  const name = (el("displayName").value || "Tochigi Town Pass 参加者").trim();
+  el("certName").textContent = name;
+
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth()+1).padStart(2,"0");
+  const d = String(now.getDate()).padStart(2,"0");
+  el("certDate").textContent = `${y}/${m}/${d}`;
+
+  el("certificateArea").classList.remove("hidden");
+  toast("修了証を表示しました");
+}
+
+function printCertificate(){
+  if(!isCompleted()){
+    toast("条件未達成です", "danger");
+    return;
+  }
+
+  // 印刷対象を修了証だけにしたい場合はCSS @media print を追加してもOK
+  window.print();
+}
+
+function setVideoUrl(){
+  const current = localStorage.getItem(KEY.video) || "";
+  const url = prompt("学び動画のURLを貼り付けてください（YouTube推奨）", current);
+  if(url === null) return;
+  localStorage.setItem(KEY.video, url.trim());
+  toast("動画URLを設定しました");
+  render();
+}
+
+// ====== イベント ======
+document.addEventListener("DOMContentLoaded", () => {
+  el("btnReset").addEventListener("click", resetAll);
+
+  el("btnLearned").addEventListener("click", () => {
+    setFlag(KEY.learned, true);
+    toast("学び：完了にしました");
+    render();
+  });
+
+  el("btnSurveyDone").addEventListener("click", () => {
+    setFlag(KEY.survey, true);
+    toast("アンケート：送信済にしました");
+    render();
+  });
+
+  el("btnCertificate").addEventListener("click", showCertificate);
+  el("btnPrint").addEventListener("click", printCertificate);
+
+  el("btnLoadVideo").addEventListener("click", setVideoUrl);
+
+  // URLに ?s=A などが来ていたらスタンプ付与
+  applyStampFromUrl();
+  render();
+});

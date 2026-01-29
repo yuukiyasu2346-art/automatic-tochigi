@@ -1,0 +1,15 @@
+{
+  "name": "Tochigi Town Pass",
+  "short_name": "TownPass",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#0ea5e9",
+  "icons": [
+    {
+      "src": "https://www.gstatic.com/images/branding/product/1x/googlelens_color_48dp.png",
+      "sizes": "48x48",
+      "type": "image/png"
+    }
+  ]
+}
